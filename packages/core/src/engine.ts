@@ -1,7 +1,7 @@
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { SourceFile, QueryResult, Route } from '@code-insight/shared';
-import { edgeId, symbolId } from '@code-insight/shared';
+import { edgeId } from '@code-insight/shared';
 import { loadConfig, mergeConfig } from './config/loader.js';
 import type { CodeInsightConfig } from './config/schema.js';
 import { createIgnoreFilter } from './ignore/layered-ignore.js';
@@ -27,12 +27,13 @@ import type { ImpactAnalysisInput, ImpactResult } from './query/impact-analysis.
 import type { FindSymbolInput, SymbolResult, FindReferencesInput, ReferenceResult } from './query/types.js';
 import { search } from './search/searcher.js';
 import type { SearchOptions, SearchResult } from './search/types.js';
-import { saveIndex, loadIndex, restoreGraph, findStaleFiles } from './storage/json-cache.js';
+import { restoreGraph, findStaleFiles } from './storage/json-cache.js';
+import { createStorageBackend } from './storage/backend-factory.js';
+import type { StorageBackend } from './storage/backend.js';
 import { PluginManager, getBuiltinPlugins } from './plugins/index.js';
 import type { PluginFileContext } from './plugins/types.js';
 import { readFile } from 'node:fs/promises';
 import { summarizeFile, summarizeSymbol, summarizeRoute } from './summarize/deterministic-summarizer.js';
-import { packFileContext, packSymbolContext } from './summarize/context-packer.js';
 import { SummaryCache } from './summarize/summary-cache.js';
 import type { FileSummary, SymbolSummary, RouteSummary } from './summarize/types.js';
 
@@ -52,6 +53,7 @@ export interface IndexResult {
 
 export interface WorkspaceStatus {
   rootPath: string;
+  indexed: boolean;
   isMonorepo: boolean;
   projectCount: number;
   fileCount: number;
@@ -70,12 +72,14 @@ export class CodeInsightEngine {
   private files: SourceFile[] = [];
   private lastIndexedAt: string | null = null;
   private indexed = false;
+  private storageBackend: StorageBackend | null = null;
   private pluginManager = new PluginManager();
   private pluginContexts: PluginFileContext[] = [];
   private summaryCache = new SummaryCache();
 
   constructor(options: EngineOptions = {}) {
-    this.workspacePath = resolve(options.workspacePath ?? '.');
+    // Auto-discover workspace root from the given path
+    this.workspacePath = findWorkspaceRoot(resolve(options.workspacePath ?? '.'));
     this.configOverrides = options.config;
   }
 
@@ -97,6 +101,11 @@ export class CodeInsightEngine {
       .digest('hex')
       .slice(0, 16);
 
+    // Initialize storage backend
+    if (!this.storageBackend) {
+      this.storageBackend = createStorageBackend(this.config, cacheDir);
+    }
+
     // Initialize parser
     await initParser();
 
@@ -111,7 +120,7 @@ export class CodeInsightEngine {
     });
 
     // Try incremental re-indexing from cache
-    const cached = await loadIndex(cacheDir);
+    const cached = await this.storageBackend!.load();
     if (cached && cached.meta.configHash === configHash) {
       const { added, modified, removed } = findStaleFiles(files, cached.files);
       const changedCount = added.length + modified.length + removed.length;
@@ -183,7 +192,7 @@ export class CodeInsightEngine {
       this.lastIndexedAt = new Date().toISOString();
       this.indexed = true;
 
-      await saveIndex(cacheDir, files, this.graph, configHash);
+      await this.storageBackend!.save(files, this.graph, configHash);
 
       return {
         fileCount: files.length,
@@ -205,6 +214,7 @@ export class CodeInsightEngine {
     await this.pluginManager.setupAll(this.workspacePath);
 
     const parsedFiles: ParsedFileData[] = [];
+    const pluginEnrichments: import('./plugins/types.js').PluginEnrichResult[] = [];
     this.pluginContexts = [];
     for (const file of files) {
       try {
@@ -219,7 +229,7 @@ export class CodeInsightEngine {
           sourceFile: file, tree, symbols, imports, exports, calls,
         };
 
-        // Run plugin file enrichment
+        // Run plugin file enrichment once, store results
         const enrichment = this.pluginManager.enrichFile(pluginCtx);
         if (enrichment.additionalSymbols?.length) {
           symbols.push(...enrichment.additionalSymbols);
@@ -227,6 +237,7 @@ export class CodeInsightEngine {
 
         parsedFiles.push({ sourceFile: file, symbols, imports, exports, calls });
         this.pluginContexts.push(pluginCtx);
+        pluginEnrichments.push(enrichment);
       } catch (error) {
         console.error(`Failed to parse ${file.relativePath}:`, error);
       }
@@ -235,12 +246,8 @@ export class CodeInsightEngine {
     this.graph.clear();
     buildGraph(this.graph, parsedFiles);
 
-    // Run plugin graph enrichment
-    this.pluginManager.enrichGraph(this.graph, this.pluginContexts);
-
-    // Add plugin-generated nodes and edges
-    for (const ctx of this.pluginContexts) {
-      const enrichment = this.pluginManager.enrichFile(ctx);
+    // Apply plugin-generated nodes and edges (from the single enrichFile call)
+    for (const enrichment of pluginEnrichments) {
       if (enrichment.additionalNodes) {
         for (const node of enrichment.additionalNodes) {
           this.graph.addNode(node);
@@ -253,6 +260,9 @@ export class CodeInsightEngine {
       }
     }
 
+    // Run plugin graph enrichment (cross-file)
+    this.pluginManager.enrichGraph(this.graph, this.pluginContexts);
+
     // Type-aware enrichment (optional)
     if (this.config.parsers.typeAware) {
       this.enrichWithTypeInfo();
@@ -261,7 +271,7 @@ export class CodeInsightEngine {
     this.lastIndexedAt = new Date().toISOString();
     this.indexed = true;
 
-    await saveIndex(cacheDir, files, this.graph, configHash);
+    await this.storageBackend!.save(files, this.graph, configHash);
 
     return {
       fileCount: files.length,
@@ -429,11 +439,13 @@ export class CodeInsightEngine {
   }
 
   async getStatus(): Promise<WorkspaceStatus> {
+    await this.ensureIndexed();
     const config = this.config ?? await loadConfig(this.workspacePath);
     const ws = await discoverWorkspace(this.workspacePath);
 
     return {
       rootPath: this.workspacePath,
+      indexed: this.indexed,
       isMonorepo: ws.isMonorepo,
       projectCount: ws.projects.length,
       fileCount: this.files.length,

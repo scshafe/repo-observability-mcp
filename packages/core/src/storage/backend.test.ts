@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +8,6 @@ import { SqliteStorageBackend } from './sqlite-backend.js';
 import { LocalArtifactStore } from './s3-artifact-store.js';
 import { createStorageBackend, createArtifactStore } from './backend-factory.js';
 import { createSymbolGraph } from '../graph/symbol-graph.js';
-import { restoreGraph } from './json-cache.js';
 import type { SourceFile } from '@code-insight/shared';
 
 describe('StorageBackend interface', () => {

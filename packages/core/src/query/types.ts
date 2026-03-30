@@ -1,4 +1,4 @@
-import type { SymbolKind, QueryResult, Route } from '@code-insight/shared';
+import type { SymbolKind } from '@code-insight/shared';
 
 export interface FindSymbolInput {
   name: string;

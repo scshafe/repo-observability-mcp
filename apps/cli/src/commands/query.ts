@@ -18,6 +18,7 @@ export function registerQueryCommand(program: Command) {
       const engine = new CodeInsightEngine({ workspacePath: resolve(opts.path) });
       const result = await engine.findSymbol({
         name: opts.name,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         kind: opts.kind as any,
       });
 
@@ -36,7 +37,7 @@ export function registerQueryCommand(program: Command) {
 
   query
     .command('references')
-    .description('Find files that reference a symbol')
+    .description('Find files that import the file containing a symbol')
     .requiredOption('--symbol <name>', 'symbol name')
     .option('--path <path>', 'workspace path', '.')
     .option('--json', 'output as JSON')

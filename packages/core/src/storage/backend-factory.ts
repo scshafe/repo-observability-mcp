@@ -21,7 +21,8 @@ export function createStorageBackend(
         console.error('Postgres backend requires connectionString or DATABASE_URL. Falling back to JSON.');
         return new JsonStorageBackend(cacheDir);
       }
-      // Dynamic import to avoid loading pg when not needed
+      // Dynamic require to avoid loading pg when not needed
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { PostgresStorageBackend } = require('./postgres-backend.js');
       const workspaceId = config.storage.postgres.workspaceId ?? 'default';
       return new PostgresStorageBackend(connStr, workspaceId);
@@ -44,6 +45,7 @@ export function createArtifactStore(config: CodeInsightConfig): ArtifactStore {
         console.error('S3 artifact store requires a bucket. Falling back to local.');
         return new LocalArtifactStore();
       }
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { S3ArtifactStore } = require('./s3-artifact-store.js');
       return new S3ArtifactStore(s3Config);
     }

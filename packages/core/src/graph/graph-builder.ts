@@ -1,5 +1,5 @@
-import { fileId, symbolId, edgeId } from '@code-insight/shared';
-import type { SourceFile, GraphNode, GraphEdge } from '@code-insight/shared';
+import { symbolId, edgeId } from '@code-insight/shared';
+import type { SourceFile, GraphNode } from '@code-insight/shared';
 import type { ExtractedSymbol, ExtractedImport, ExtractedExport } from '../parser/types.js';
 import type { ExtractedCall } from '../parser/call-extractor.js';
 import type { SymbolGraph } from './types.js';
@@ -23,7 +23,7 @@ export function buildGraph(graph: SymbolGraph, parsedFiles: ParsedFileData[]): v
   }
 
   for (const pf of parsedFiles) {
-    const { sourceFile, symbols, imports, exports } = pf;
+    const { sourceFile, symbols, imports } = pf;
 
     // Add file node
     const fileNode: GraphNode = {
@@ -42,7 +42,7 @@ export function buildGraph(graph: SymbolGraph, parsedFiles: ParsedFileData[]): v
     const routeInfo = detectRoute(sourceFile.relativePath);
     if (routeInfo) {
       const routeNode: GraphNode = {
-        id: `route:${routeInfo.path}`,
+        id: `route:${routeInfo.type}:${sourceFile.relativePath}`,
         kind: 'route',
         label: routeInfo.path,
         fileId: sourceFile.id,

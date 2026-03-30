@@ -3,8 +3,11 @@ import type { SymbolGraph } from '../graph/types.js';
 import type { FindReferencesInput, ReferenceResult } from './types.js';
 
 /**
- * Find all files that import or reference a given symbol.
- * Walks import edges to find files that import the file containing the symbol.
+ * Find all files that import the file containing a given symbol.
+ *
+ * Note: This operates at file-level granularity — it finds files that
+ * import the file where the symbol is defined, not individual usage sites
+ * of the symbol within those files. For call-level tracking, use findCallers.
  */
 export function findReferences(
   graph: SymbolGraph,

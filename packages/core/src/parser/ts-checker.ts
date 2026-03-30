@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import { resolve, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import type { Range } from '@code-insight/shared';
 

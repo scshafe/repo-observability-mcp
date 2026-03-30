@@ -1,4 +1,4 @@
-import type { Range, SymbolKind, ExportStatus, ImportRecord, ExportRecord } from '@code-insight/shared';
+import type { Range, SymbolKind, ExportStatus } from '@code-insight/shared';
 
 export interface ParsedFile {
   filePath: string;

@@ -138,9 +138,9 @@ describe('summarize integration', () => {
   });
 
   it('summarizes a route', async () => {
-    const result = await engine.summarizeRoute('/');
+    const result = await engine.summarizeRoute('/dashboard');
     expect(result).not.toBeNull();
-    expect(result!.path).toBe('/');
+    expect(result!.path).toBe('/dashboard');
     expect(result!.description).toContain('page');
   });
 

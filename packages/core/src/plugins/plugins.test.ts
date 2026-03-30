@@ -1,6 +1,7 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { PluginManager } from './plugin-manager.js';
-import type { CodeInsightPlugin, PluginFileContext } from './types.js';
+import type { CodeInsightPlugin } from './types.js';
 import { createTypescriptPlugin } from './typescript-plugin.js';
 import { createNextjsPlugin } from './nextjs-plugin.js';
 import { createReactPlugin } from './react-plugin.js';
@@ -116,20 +117,20 @@ describe('TypeScript plugin', () => {
 describe('Next.js plugin', () => {
   it('sets up for Next.js projects', () => {
     const plugin = createNextjsPlugin();
-    const ok = (plugin.setup as Function)(FIXTURE_PATH);
+    const ok = (plugin.setup as (path: string) => boolean)(FIXTURE_PATH);
     expect(ok).toBe(true);
   });
 
   it('supports app/ files', () => {
     const plugin = createNextjsPlugin();
-    (plugin.setup as Function)(FIXTURE_PATH);
+    (plugin.setup as (path: string) => boolean)(FIXTURE_PATH);
     expect(plugin.supportsFile({ relativePath: 'app/page.tsx' } as any)).toBe(true);
     expect(plugin.supportsFile({ relativePath: 'app/api/users/route.ts' } as any)).toBe(true);
   });
 
   it('does not support lib/ files', () => {
     const plugin = createNextjsPlugin();
-    (plugin.setup as Function)(FIXTURE_PATH);
+    (plugin.setup as (path: string) => boolean)(FIXTURE_PATH);
     expect(plugin.supportsFile({ relativePath: 'lib/auth.ts' } as any)).toBe(false);
   });
 });

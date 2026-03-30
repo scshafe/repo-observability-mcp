@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { SourceFile, GraphNode, GraphEdge } from '@code-insight/shared';
+import type { SourceFile } from '@code-insight/shared';
 import type { SymbolGraph } from '../graph/types.js';
 import type { CacheMetadata, SerializedIndex } from './types.js';
 
@@ -120,7 +120,6 @@ export function checkGitignoreWarning(workspacePath: string, cacheDir: string): 
   }
 
   try {
-    const { readFileSync } = require('node:fs') as typeof import('node:fs');
     const content = readFileSync(gitignorePath, 'utf-8');
     const lines = content.split('\n').map((l) => l.trim());
     const cacheDirName = cacheDir.split('/').pop() ?? cacheDir;

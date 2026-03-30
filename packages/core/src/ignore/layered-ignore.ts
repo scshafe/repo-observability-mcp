@@ -1,4 +1,3 @@
-import { basename } from 'node:path';
 import { BUILTIN_IGNORE_PATTERNS } from './defaults.js';
 import { readGitignorePatterns } from './gitignore-reader.js';
 import { normalizePath } from '@code-insight/shared';

@@ -36,6 +36,7 @@ export function createNoopProvider(): SummaryProvider {
  * };
  * ```
  */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function createLlmProvider(_options: {
   apiKey?: string;
   model?: string;

@@ -7,7 +7,7 @@ export function registerFindReferencesTool(server: McpServer, engine: CodeInsigh
     'find_references',
     {
       description:
-        'Find all files that import or reference a given symbol. Returns the importing files and their relationship to the target.',
+        'Find all files that import the file containing a given symbol. Operates at file-level granularity. For call-level tracking, use find_callers.',
       inputSchema: {
         symbolName: z.string().describe('Name of the symbol to find references for'),
         filePath: z.string().optional().describe('Narrow to symbol in a specific file'),

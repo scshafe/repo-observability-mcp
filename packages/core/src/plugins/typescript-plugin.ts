@@ -22,19 +22,8 @@ export function createTypescriptPlugin(): CodeInsightPlugin {
       return TS_EXTENSIONS.has(file.language);
     },
 
-    enrichFile(context: PluginFileContext): PluginEnrichResult | null {
-      const additionalSymbols = [];
-
-      // Detect exported type-only constructs that tree-sitter might
-      // classify as variables but are actually type guards, assertion
-      // functions, etc.
-      for (const sym of context.symbols) {
-        if (sym.kind === 'function' && sym.name.startsWith('is') && sym.name.length > 2) {
-          // Likely a type guard function — annotate it
-          // We don't change the symbol, just note this for metadata
-        }
-      }
-
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    enrichFile(_context: PluginFileContext): PluginEnrichResult | null {
       // No additional symbols needed — tree-sitter extractor handles this
       return null;
     },

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve, join, basename, dirname } from 'node:path';
+import { resolve, join, dirname } from 'node:path';
 import { normalizePath, relativeTo } from '@code-insight/shared';
 import type { Workspace, DetectedProject } from './types.js';
 

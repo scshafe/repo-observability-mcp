@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { CodeInsightEngine } from '../engine.js';
 import { resolve, join } from 'node:path';
 import { mkdtemp, writeFile, rm, mkdir, copyFile } from 'node:fs/promises';
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const FIXTURE_PATH = resolve(__dirname, '../../../../examples/sample-next-app');

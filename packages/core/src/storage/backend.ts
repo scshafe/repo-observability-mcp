@@ -1,4 +1,4 @@
-import type { SourceFile, GraphNode, GraphEdge } from '@code-insight/shared';
+import type { SourceFile } from '@code-insight/shared';
 import type { SymbolGraph } from '../graph/types.js';
 import type { CacheMetadata, SerializedIndex } from './types.js';
 
