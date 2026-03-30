@@ -29,6 +29,30 @@ export const configSchema = z.object({
       enabled: z.boolean().default(true),
     })
     .default({}),
+  storage: z
+    .object({
+      backend: z.enum(['json', 'sqlite', 'postgres']).default('json'),
+      postgres: z
+        .object({
+          connectionString: z.string().optional(),
+          workspaceId: z.string().optional(),
+        })
+        .default({}),
+      artifacts: z
+        .object({
+          backend: z.enum(['local', 's3']).default('local'),
+          s3: z
+            .object({
+              bucket: z.string().optional(),
+              region: z.string().optional(),
+              endpoint: z.string().optional(),
+              prefix: z.string().optional(),
+            })
+            .default({}),
+        })
+        .default({}),
+    })
+    .default({}),
   mcp: z
     .object({
       enabledTools: z

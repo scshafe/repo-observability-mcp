@@ -8,5 +8,5 @@ export default defineConfig({
   sourcemap: true,
   target: 'node20',
   outDir: 'dist',
-  external: ['typescript', 'better-sqlite3'],
+  external: ['typescript', 'better-sqlite3', 'pg'],
 });

@@ -9,3 +9,7 @@ export type { CodeInsightConfig } from './config/schema.js';
 export type { CodeInsightPlugin, PluginFileContext, PluginEnrichResult } from './plugins/types.js';
 export { PluginManager, getBuiltinPlugins } from './plugins/index.js';
 export type { FileSummary, SymbolSummary, RouteSummary, SummaryProvider, SummaryContext } from './summarize/types.js';
+export type { StorageBackend, ArtifactStore } from './storage/backend.js';
+export { createStorageBackend, createArtifactStore } from './storage/backend-factory.js';
+export { MultiWorkspaceManager } from './multi-workspace.js';
+export type { WorkspaceEntry } from './multi-workspace.js';
