@@ -28,6 +28,8 @@ import type { FindSymbolInput, SymbolResult, FindReferencesInput, ReferenceResul
 import { search } from './search/searcher.js';
 import type { SearchOptions, SearchResult } from './search/types.js';
 import { saveIndex, loadIndex, restoreGraph, findStaleFiles } from './storage/json-cache.js';
+import { PluginManager, getBuiltinPlugins } from './plugins/index.js';
+import type { PluginFileContext } from './plugins/types.js';
 import { readFile } from 'node:fs/promises';
 
 export interface EngineOptions {
@@ -64,6 +66,8 @@ export class CodeInsightEngine {
   private files: SourceFile[] = [];
   private lastIndexedAt: string | null = null;
   private indexed = false;
+  private pluginManager = new PluginManager();
+  private pluginContexts: PluginFileContext[] = [];
 
   constructor(options: EngineOptions = {}) {
     this.workspacePath = resolve(options.workspacePath ?? '.');
@@ -189,18 +193,35 @@ export class CodeInsightEngine {
     // Full re-index (no cache or config changed)
     this.files = files;
 
+    // Setup plugins
+    for (const plugin of getBuiltinPlugins()) {
+      this.pluginManager.register(plugin);
+    }
+    await this.pluginManager.setupAll(this.workspacePath);
+
     const parsedFiles: ParsedFileData[] = [];
+    this.pluginContexts = [];
     for (const file of files) {
       try {
         const source = await readFile(file.path, 'utf-8');
         const tree = await parseSource(source, file.language);
-        parsedFiles.push({
-          sourceFile: file,
-          symbols: extractSymbols(tree, file.language),
-          imports: extractImports(tree),
-          exports: extractExports(tree),
-          calls: extractCalls(tree),
-        });
+        const symbols = extractSymbols(tree, file.language);
+        const imports = extractImports(tree);
+        const exports = extractExports(tree);
+        const calls = extractCalls(tree);
+
+        const pluginCtx: PluginFileContext = {
+          sourceFile: file, tree, symbols, imports, exports, calls,
+        };
+
+        // Run plugin file enrichment
+        const enrichment = this.pluginManager.enrichFile(pluginCtx);
+        if (enrichment.additionalSymbols?.length) {
+          symbols.push(...enrichment.additionalSymbols);
+        }
+
+        parsedFiles.push({ sourceFile: file, symbols, imports, exports, calls });
+        this.pluginContexts.push(pluginCtx);
       } catch (error) {
         console.error(`Failed to parse ${file.relativePath}:`, error);
       }
@@ -208,6 +229,24 @@ export class CodeInsightEngine {
 
     this.graph.clear();
     buildGraph(this.graph, parsedFiles);
+
+    // Run plugin graph enrichment
+    this.pluginManager.enrichGraph(this.graph, this.pluginContexts);
+
+    // Add plugin-generated nodes and edges
+    for (const ctx of this.pluginContexts) {
+      const enrichment = this.pluginManager.enrichFile(ctx);
+      if (enrichment.additionalNodes) {
+        for (const node of enrichment.additionalNodes) {
+          this.graph.addNode(node);
+        }
+      }
+      if (enrichment.additionalEdges) {
+        for (const edge of enrichment.additionalEdges) {
+          this.graph.addEdge(edge);
+        }
+      }
+    }
 
     // Type-aware enrichment (optional)
     if (this.config.parsers.typeAware) {
