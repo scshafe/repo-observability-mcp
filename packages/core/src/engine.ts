@@ -8,9 +8,7 @@ import { createIgnoreFilter } from './ignore/layered-ignore.js';
 import { findWorkspaceRoot, discoverWorkspace } from './workspace/discovery.js';
 import { collectFiles } from './workspace/file-collector.js';
 import { initParser, parseSource } from './parser/tree-sitter-parser.js';
-import { extractSymbols } from './parser/symbol-extractor.js';
-import { extractImports, extractExports } from './parser/import-extractor.js';
-import { extractCalls } from './parser/call-extractor.js';
+import { LanguageRegistry, getBuiltinProviders } from './languages/index.js';
 import { createTypeChecker, resolveReExports, extractTypeHierarchy } from './parser/ts-checker.js';
 import { createSymbolGraph } from './graph/symbol-graph.js';
 import { buildGraph, type ParsedFileData } from './graph/graph-builder.js';
@@ -73,6 +71,7 @@ export class CodeInsightEngine {
   private lastIndexedAt: string | null = null;
   private indexed = false;
   private storageBackend: StorageBackend | null = null;
+  private languageRegistry = new LanguageRegistry();
   private pluginManager = new PluginManager();
   private pluginContexts: PluginFileContext[] = [];
   private summaryCache = new SummaryCache();
@@ -104,6 +103,13 @@ export class CodeInsightEngine {
     // Initialize storage backend
     if (!this.storageBackend) {
       this.storageBackend = createStorageBackend(this.config, cacheDir);
+    }
+
+    // Setup language providers (needed for both incremental and full paths)
+    if (this.languageRegistry.getAll().length === 0) {
+      for (const provider of getBuiltinProviders()) {
+        this.languageRegistry.register(provider);
+      }
     }
 
     // Initialize parser
@@ -164,14 +170,15 @@ export class CodeInsightEngine {
       const parsedFiles: ParsedFileData[] = [];
       for (const file of filesToParse) {
         try {
+          const provider = this.languageRegistry.getProviderForFile(file.relativePath);
           const source = await readFile(file.path, 'utf-8');
           const tree = await parseSource(source, file.language);
           parsedFiles.push({
             sourceFile: file,
-            symbols: extractSymbols(tree, file.language),
-            imports: extractImports(tree),
-            exports: extractExports(tree),
-            calls: extractCalls(tree),
+            symbols: provider ? provider.extractSymbols(tree, file.language) : [],
+            imports: provider ? provider.extractImports(tree, file.language) : [],
+            exports: provider ? provider.extractExports(tree, file.language) : [],
+            calls: provider ? provider.extractCalls(tree, file.language) : [],
           });
         } catch (error) {
           console.error(`Failed to parse ${file.relativePath}:`, error);
@@ -218,12 +225,13 @@ export class CodeInsightEngine {
     this.pluginContexts = [];
     for (const file of files) {
       try {
+        const provider = this.languageRegistry.getProviderForFile(file.relativePath);
         const source = await readFile(file.path, 'utf-8');
         const tree = await parseSource(source, file.language);
-        const symbols = extractSymbols(tree, file.language);
-        const imports = extractImports(tree);
-        const exports = extractExports(tree);
-        const calls = extractCalls(tree);
+        const symbols = provider ? provider.extractSymbols(tree, file.language) : [];
+        const imports = provider ? provider.extractImports(tree, file.language) : [];
+        const exports = provider ? provider.extractExports(tree, file.language) : [];
+        const calls = provider ? provider.extractCalls(tree, file.language) : [];
 
         const pluginCtx: PluginFileContext = {
           sourceFile: file, tree, symbols, imports, exports, calls,

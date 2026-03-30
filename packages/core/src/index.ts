@@ -13,3 +13,5 @@ export type { StorageBackend, ArtifactStore } from './storage/backend.js';
 export { createStorageBackend, createArtifactStore } from './storage/backend-factory.js';
 export { MultiWorkspaceManager } from './multi-workspace.js';
 export type { WorkspaceEntry } from './multi-workspace.js';
+export { LanguageRegistry, getBuiltinProviders } from './languages/index.js';
+export type { LanguageProvider } from './languages/types.js';
