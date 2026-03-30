@@ -1,0 +1,200 @@
+import { resolve, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import type { SourceFile, QueryResult, Route } from '@code-insight/shared';
+import { loadConfig, mergeConfig } from './config/loader.js';
+import type { CodeInsightConfig } from './config/schema.js';
+import { createIgnoreFilter } from './ignore/layered-ignore.js';
+import { findWorkspaceRoot, discoverWorkspace } from './workspace/discovery.js';
+import { collectFiles } from './workspace/file-collector.js';
+import { initParser, parseSource } from './parser/tree-sitter-parser.js';
+import { extractSymbols } from './parser/symbol-extractor.js';
+import { extractImports, extractExports } from './parser/import-extractor.js';
+import { createSymbolGraph } from './graph/symbol-graph.js';
+import { buildGraph, type ParsedFileData } from './graph/graph-builder.js';
+import type { SymbolGraph } from './graph/types.js';
+import { findSymbol } from './query/find-symbol.js';
+import { findReferences } from './query/find-references.js';
+import { findRoutes } from './query/find-routes.js';
+import type { FindSymbolInput, SymbolResult, FindReferencesInput, ReferenceResult } from './query/types.js';
+import { search } from './search/searcher.js';
+import type { SearchOptions, SearchResult } from './search/types.js';
+import { saveIndex, loadIndex, restoreGraph } from './storage/json-cache.js';
+import { readFile } from 'node:fs/promises';
+
+export interface EngineOptions {
+  workspacePath?: string;
+  config?: Record<string, unknown>;
+}
+
+export interface IndexResult {
+  fileCount: number;
+  symbolCount: number;
+  edgeCount: number;
+  routeCount: number;
+  durationMs: number;
+  fromCache: boolean;
+}
+
+export interface WorkspaceStatus {
+  rootPath: string;
+  isMonorepo: boolean;
+  projectCount: number;
+  fileCount: number;
+  symbolCount: number;
+  edgeCount: number;
+  routeCount: number;
+  lastIndexedAt: string | null;
+  cacheDir: string;
+}
+
+export class CodeInsightEngine {
+  private workspacePath: string;
+  private configOverrides?: Record<string, unknown>;
+  private config: CodeInsightConfig | null = null;
+  private graph: SymbolGraph = createSymbolGraph();
+  private files: SourceFile[] = [];
+  private lastIndexedAt: string | null = null;
+  private indexed = false;
+
+  constructor(options: EngineOptions = {}) {
+    this.workspacePath = resolve(options.workspacePath ?? '.');
+    this.configOverrides = options.config;
+  }
+
+  /**
+   * Index the workspace: discover files, parse, build graph, persist.
+   */
+  async index(): Promise<IndexResult> {
+    const start = Date.now();
+
+    // Load config
+    this.config = this.configOverrides
+      ? mergeConfig(this.configOverrides)
+      : await loadConfig(this.workspacePath);
+
+    const cacheDir = join(this.workspacePath, this.config.indexing.cacheDir);
+    const configHash = createHash('sha256')
+      .update(JSON.stringify(this.config))
+      .digest('hex')
+      .slice(0, 16);
+
+    // Try to load from cache
+    const cached = await loadIndex(cacheDir);
+    if (cached && cached.meta.configHash === configHash) {
+      restoreGraph(this.graph, cached);
+      this.files = cached.files;
+      this.lastIndexedAt = cached.meta.timestamp;
+      this.indexed = true;
+
+      return {
+        fileCount: cached.meta.fileCount,
+        symbolCount: cached.meta.symbolCount,
+        edgeCount: cached.meta.edgeCount,
+        routeCount: this.graph.getNodesByKind('route').length,
+        durationMs: Date.now() - start,
+        fromCache: true,
+      };
+    }
+
+    // Initialize parser
+    await initParser();
+
+    // Discover workspace and collect files
+    const ignoreFilter = await createIgnoreFilter(
+      this.workspacePath,
+      this.config.workspace.ignore,
+    );
+    const { files } = await collectFiles(this.workspacePath, ignoreFilter, {
+      maxFileSizeKb: this.config.workspace.maxFileSizeKb,
+      languages: this.config.parsers.languages,
+    });
+    this.files = files;
+
+    // Parse all files
+    const parsedFiles: ParsedFileData[] = [];
+    for (const file of files) {
+      try {
+        const source = await readFile(file.path, 'utf-8');
+        const tree = await parseSource(source, file.language);
+        const symbols = extractSymbols(tree, file.language);
+        const imports = extractImports(tree);
+        const exports = extractExports(tree);
+
+        parsedFiles.push({
+          sourceFile: file,
+          symbols,
+          imports,
+          exports,
+        });
+      } catch (error) {
+        // Skip files that fail to parse
+        console.error(`Failed to parse ${file.relativePath}:`, error);
+      }
+    }
+
+    // Build graph
+    this.graph.clear();
+    buildGraph(this.graph, parsedFiles);
+
+    this.lastIndexedAt = new Date().toISOString();
+    this.indexed = true;
+
+    // Persist
+    await saveIndex(cacheDir, files, this.graph, configHash);
+
+    return {
+      fileCount: files.length,
+      symbolCount: this.graph.getNodesByKind('symbol').length,
+      edgeCount: this.graph.edgeCount,
+      routeCount: this.graph.getNodesByKind('route').length,
+      durationMs: Date.now() - start,
+      fromCache: false,
+    };
+  }
+
+  /**
+   * Ensure the engine is indexed before running queries.
+   */
+  private async ensureIndexed(): Promise<void> {
+    if (!this.indexed) {
+      await this.index();
+    }
+  }
+
+  async findSymbol(input: FindSymbolInput): Promise<QueryResult<SymbolResult>> {
+    await this.ensureIndexed();
+    return findSymbol(this.graph, input);
+  }
+
+  async findReferences(input: FindReferencesInput): Promise<QueryResult<ReferenceResult>> {
+    await this.ensureIndexed();
+    return findReferences(this.graph, input);
+  }
+
+  async findRoutes(pattern?: string): Promise<QueryResult<Route>> {
+    await this.ensureIndexed();
+    return findRoutes(this.graph, pattern);
+  }
+
+  async search(query: string, options?: SearchOptions): Promise<SearchResult[]> {
+    await this.ensureIndexed();
+    return search(this.graph, query, options);
+  }
+
+  async getStatus(): Promise<WorkspaceStatus> {
+    const config = this.config ?? await loadConfig(this.workspacePath);
+    const ws = await discoverWorkspace(this.workspacePath);
+
+    return {
+      rootPath: this.workspacePath,
+      isMonorepo: ws.isMonorepo,
+      projectCount: ws.projects.length,
+      fileCount: this.files.length,
+      symbolCount: this.graph.getNodesByKind('symbol').length,
+      edgeCount: this.graph.edgeCount,
+      routeCount: this.graph.getNodesByKind('route').length,
+      lastIndexedAt: this.lastIndexedAt,
+      cacheDir: config.indexing.cacheDir,
+    };
+  }
+}
