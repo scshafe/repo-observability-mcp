@@ -36,7 +36,8 @@ function extractSymbolFromNode(
       };
     }
 
-    case 'class_declaration': {
+    case 'class_declaration':
+    case 'abstract_class_declaration': {
       const name = node.childForFieldName('name')?.text;
       if (!name) return null;
       return {

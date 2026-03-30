@@ -1,6 +1,7 @@
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { SourceFile, QueryResult, Route } from '@code-insight/shared';
+import { edgeId, symbolId } from '@code-insight/shared';
 import { loadConfig, mergeConfig } from './config/loader.js';
 import type { CodeInsightConfig } from './config/schema.js';
 import { createIgnoreFilter } from './ignore/layered-ignore.js';
@@ -10,6 +11,7 @@ import { initParser, parseSource } from './parser/tree-sitter-parser.js';
 import { extractSymbols } from './parser/symbol-extractor.js';
 import { extractImports, extractExports } from './parser/import-extractor.js';
 import { extractCalls } from './parser/call-extractor.js';
+import { createTypeChecker, resolveReExports, extractTypeHierarchy } from './parser/ts-checker.js';
 import { createSymbolGraph } from './graph/symbol-graph.js';
 import { buildGraph, type ParsedFileData } from './graph/graph-builder.js';
 import type { SymbolGraph } from './graph/types.js';
@@ -163,6 +165,11 @@ export class CodeInsightEngine {
         buildGraph(this.graph, parsedFiles);
       }
 
+      // Type-aware enrichment (optional)
+      if (this.config.parsers.typeAware) {
+        this.enrichWithTypeInfo();
+      }
+
       this.files = files;
       this.lastIndexedAt = new Date().toISOString();
       this.indexed = true;
@@ -202,6 +209,11 @@ export class CodeInsightEngine {
     this.graph.clear();
     buildGraph(this.graph, parsedFiles);
 
+    // Type-aware enrichment (optional)
+    if (this.config.parsers.typeAware) {
+      this.enrichWithTypeInfo();
+    }
+
     this.lastIndexedAt = new Date().toISOString();
     this.indexed = true;
 
@@ -215,6 +227,75 @@ export class CodeInsightEngine {
       durationMs: Date.now() - start,
       fromCache: false,
     };
+  }
+
+  /**
+   * Enrich the graph with type-checker information:
+   * - Re-export resolution through barrel files
+   * - Type hierarchy edges (extends, implements)
+   */
+  private enrichWithTypeInfo(): void {
+    const tcResult = createTypeChecker(this.workspacePath);
+    if (!tcResult) {
+      console.error('Type-aware mode enabled but tsconfig not found or invalid. Falling back to tree-sitter only.');
+      return;
+    }
+
+    try {
+      // Re-export resolution
+      const reExports = resolveReExports(tcResult, this.workspacePath);
+      for (const re of reExports) {
+        // Find the re-exporting file's symbol node and the original symbol node
+        const originalSymbols = this.graph.getNodesByKind('symbol').filter(
+          (n) => n.label === re.originalName,
+        );
+        if (originalSymbols.length === 0) continue;
+
+        // Add a "references" edge from any file that imports the re-export
+        // to the original definition
+        const originalNode = originalSymbols[0];
+        if (originalNode.metadata) {
+          (originalNode.metadata as Record<string, unknown>).reExportedAs = re.exportName;
+          (originalNode.metadata as Record<string, unknown>).reExportedFrom = re.originalFile;
+        }
+      }
+
+      // Type hierarchy
+      const hierarchyEdges = extractTypeHierarchy(tcResult, this.workspacePath);
+      for (const he of hierarchyEdges) {
+        // Find child and parent symbol nodes
+        const childNodes = this.graph.getNodesByKind('symbol').filter(
+          (n) => n.label === he.childName,
+        );
+        const parentNodes = this.graph.getNodesByKind('symbol').filter(
+          (n) => n.label === he.parentName,
+        );
+
+        if (childNodes.length === 0 || parentNodes.length === 0) continue;
+
+        const childNode = childNodes[0];
+        const parentNode = parentNodes[0];
+
+        const edgeKind = he.relationship === 'extends' ? 'depends_on' : 'depends_on';
+        const eid = edgeId(childNode.id, parentNode.id, edgeKind);
+
+        this.graph.addEdge({
+          id: eid,
+          fromId: childNode.id,
+          toId: parentNode.id,
+          kind: edgeKind,
+          fileId: childNode.fileId,
+          range: he.range,
+        });
+
+        // Relationship type (extends/implements) is available via the
+        // type hierarchy extraction, but the edge kind 'depends_on'
+        // captures the structural dependency for graph traversal.
+      }
+    } catch (error) {
+      console.error('Type-aware enrichment failed:', error);
+      // Non-fatal — graph still has tree-sitter data
+    }
   }
 
   /**

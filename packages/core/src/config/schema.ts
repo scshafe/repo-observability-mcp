@@ -14,6 +14,9 @@ export const configSchema = z.object({
       languages: z
         .array(z.string())
         .default(['typescript', 'tsx', 'javascript', 'jsx']),
+      typeAware: z.boolean().default(false).describe(
+        'Enable TypeScript type checker for deeper resolution (slower but more accurate)',
+      ),
     })
     .default({}),
   indexing: z
