@@ -81,4 +81,52 @@ export function registerQueryCommand(program: Command) {
         }
       }
     });
+
+  query
+    .command('callers')
+    .description('Find functions that call a given symbol')
+    .requiredOption('--symbol <name>', 'symbol name')
+    .option('--path <path>', 'workspace path', '.')
+    .option('--json', 'output as JSON')
+    .action(async (opts: { symbol: string; path: string; json?: boolean }) => {
+      const engine = new CodeInsightEngine({ workspacePath: resolve(opts.path) });
+      const result = await engine.findCallers({ symbolName: opts.symbol });
+
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        if (result.items.length === 0) {
+          console.log(`No callers found for "${opts.symbol}"`);
+        } else {
+          console.log(`Callers of "${opts.symbol}":`);
+          for (const item of result.items) {
+            console.log(`  ${item.callerName} (${item.callerKind}) — ${item.callerFile}`);
+          }
+        }
+      }
+    });
+
+  query
+    .command('dependents')
+    .description('Find files that transitively depend on a file')
+    .requiredOption('--file <path>', 'file path')
+    .option('--path <path>', 'workspace path', '.')
+    .option('--json', 'output as JSON')
+    .action(async (opts: { file: string; path: string; json?: boolean }) => {
+      const engine = new CodeInsightEngine({ workspacePath: resolve(opts.path) });
+      const result = await engine.findDependents(opts.file);
+
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        if (result.items.length === 0) {
+          console.log(`No dependents found for "${opts.file}"`);
+        } else {
+          console.log(`Files depending on "${opts.file}":`);
+          for (const item of result.items) {
+            console.log(`  ${item.filePath} (distance: ${item.distance})`);
+          }
+        }
+      }
+    });
 }

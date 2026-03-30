@@ -9,12 +9,17 @@ import { collectFiles } from './workspace/file-collector.js';
 import { initParser, parseSource } from './parser/tree-sitter-parser.js';
 import { extractSymbols } from './parser/symbol-extractor.js';
 import { extractImports, extractExports } from './parser/import-extractor.js';
+import { extractCalls } from './parser/call-extractor.js';
 import { createSymbolGraph } from './graph/symbol-graph.js';
 import { buildGraph, type ParsedFileData } from './graph/graph-builder.js';
 import type { SymbolGraph } from './graph/types.js';
 import { findSymbol } from './query/find-symbol.js';
 import { findReferences } from './query/find-references.js';
 import { findRoutes } from './query/find-routes.js';
+import { findCallers } from './query/find-callers.js';
+import type { FindCallersInput, CallerResult } from './query/find-callers.js';
+import { findDependents } from './query/find-dependents.js';
+import type { DependentResult } from './query/find-dependents.js';
 import type { FindSymbolInput, SymbolResult, FindReferencesInput, ReferenceResult } from './query/types.js';
 import { search } from './search/searcher.js';
 import type { SearchOptions, SearchResult } from './search/types.js';
@@ -119,12 +124,14 @@ export class CodeInsightEngine {
         const symbols = extractSymbols(tree, file.language);
         const imports = extractImports(tree);
         const exports = extractExports(tree);
+        const calls = extractCalls(tree);
 
         parsedFiles.push({
           sourceFile: file,
           symbols,
           imports,
           exports,
+          calls,
         });
       } catch (error) {
         // Skip files that fail to parse
@@ -169,6 +176,16 @@ export class CodeInsightEngine {
   async findReferences(input: FindReferencesInput): Promise<QueryResult<ReferenceResult>> {
     await this.ensureIndexed();
     return findReferences(this.graph, input);
+  }
+
+  async findCallers(input: FindCallersInput): Promise<QueryResult<CallerResult>> {
+    await this.ensureIndexed();
+    return findCallers(this.graph, input);
+  }
+
+  async findDependents(filePath: string): Promise<QueryResult<DependentResult>> {
+    await this.ensureIndexed();
+    return findDependents(this.graph, filePath);
   }
 
   async findRoutes(pattern?: string): Promise<QueryResult<Route>> {

@@ -6,6 +6,8 @@ import { registerFindReferencesTool } from './tools/find-references.js';
 import { registerFindRoutesTool } from './tools/find-routes.js';
 import { registerSearchCodebaseTool } from './tools/search-codebase.js';
 import { registerWorkspaceStatusTool } from './tools/workspace-status.js';
+import { registerFindCallersTool } from './tools/find-callers.js';
+import { registerFindDependentsTool } from './tools/find-dependents.js';
 
 // Parse --repo argument
 const repoArg = process.argv.find((_, i) => process.argv[i - 1] === '--repo');
@@ -24,6 +26,8 @@ registerFindReferencesTool(server, engine);
 registerFindRoutesTool(server, engine);
 registerSearchCodebaseTool(server, engine);
 registerWorkspaceStatusTool(server, engine);
+registerFindCallersTool(server, engine);
+registerFindDependentsTool(server, engine);
 
 async function main() {
   const transport = new StdioServerTransport();

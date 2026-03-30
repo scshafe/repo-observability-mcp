@@ -1,15 +1,16 @@
 import { fileId, symbolId, edgeId } from '@code-insight/shared';
 import type { SourceFile, GraphNode, GraphEdge } from '@code-insight/shared';
-import type { ExtractedSymbol, ExtractedImport, ExtractedExport, ParsedFile } from '../parser/types.js';
+import type { ExtractedSymbol, ExtractedImport, ExtractedExport } from '../parser/types.js';
+import type { ExtractedCall } from '../parser/call-extractor.js';
 import type { SymbolGraph } from './types.js';
-import { resolve, dirname, join } from 'node:path';
-import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export interface ParsedFileData {
   sourceFile: SourceFile;
   symbols: ExtractedSymbol[];
   imports: ExtractedImport[];
   exports: ExtractedExport[];
+  calls?: ExtractedCall[];
 }
 
 /**
@@ -110,7 +111,98 @@ export function buildGraph(graph: SymbolGraph, parsedFiles: ParsedFileData[]): v
         range: imp.range,
       });
     }
+
+    // Add call edges (symbol -> symbol)
+    if (pf.calls) {
+      for (const call of pf.calls) {
+        // Try to resolve the called symbol in the graph
+        const calledSymbolNode = findSymbolNodeByName(graph, call.calledName, sourceFile, imports, filesByRelPath);
+        if (!calledSymbolNode) continue;
+
+        if (call.callerName) {
+          // Specific caller: find the caller symbol in this file
+          const callerSymId = findSymbolInFile(graph, sourceFile.id, call.callerName);
+          if (callerSymId) {
+            graph.addEdge({
+              id: edgeId(callerSymId, calledSymbolNode.id, 'calls'),
+              fromId: callerSymId,
+              toId: calledSymbolNode.id,
+              kind: 'calls',
+              fileId: sourceFile.id,
+              range: call.range,
+            });
+          }
+        } else {
+          // Top-level call: file -> symbol
+          graph.addEdge({
+            id: edgeId(sourceFile.id, calledSymbolNode.id, 'calls'),
+            fromId: sourceFile.id,
+            toId: calledSymbolNode.id,
+            kind: 'calls',
+            fileId: sourceFile.id,
+            range: call.range,
+          });
+        }
+      }
+    }
   }
+}
+
+/**
+ * Find a symbol node in the graph by name, looking in imported files first.
+ */
+function findSymbolNodeByName(
+  graph: SymbolGraph,
+  name: string,
+  currentFile: SourceFile,
+  imports: ExtractedImport[],
+  filesByRelPath: Map<string, SourceFile>,
+): GraphNode | null {
+  // First check symbols in the current file
+  const localSymbol = findSymbolInFile(graph, currentFile.id, name);
+  if (localSymbol) {
+    const node = graph.getNode(localSymbol);
+    if (node) return node;
+  }
+
+  // Check imported symbols: look through imports for a matching specifier
+  for (const imp of imports) {
+    const matchingSpec = imp.specifiers.find(
+      (s) => s.name === name || s.alias === name || (s.isDefault && s.name === name),
+    );
+    if (!matchingSpec) continue;
+
+    const targetRelPath = resolveImportPath(currentFile.relativePath, imp.source, filesByRelPath);
+    if (!targetRelPath) continue;
+    const targetFile = filesByRelPath.get(targetRelPath);
+    if (!targetFile) continue;
+
+    // Find the symbol with the original name in the target file
+    const originalName = matchingSpec.alias ? matchingSpec.name : name;
+    const targetSymbol = findSymbolInFile(graph, targetFile.id, originalName);
+    if (targetSymbol) {
+      const node = graph.getNode(targetSymbol);
+      if (node) return node;
+    }
+  }
+
+  // Fallback: search all symbol nodes by name
+  const candidates = graph.getNodesByLabel(name).filter((n) => n.kind === 'symbol');
+  return candidates.length > 0 ? candidates[0] : null;
+}
+
+/**
+ * Find a symbol node ID within a specific file.
+ */
+function findSymbolInFile(graph: SymbolGraph, fileNodeId: string, symbolName: string): string | null {
+  const containsEdges = graph.getEdgesFrom(fileNodeId).filter((e) => e.kind === 'contains');
+  for (const edge of containsEdges) {
+    const symbolNode = graph.getNode(edge.toId);
+    if (symbolNode && symbolNode.label === symbolName) {
+      return symbolNode.id;
+    }
+  }
+  return null;
 }
 
 /**
