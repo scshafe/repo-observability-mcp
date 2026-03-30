@@ -3,6 +3,7 @@ import { registerIndexCommand } from './commands/index-cmd.js';
 import { registerQueryCommand } from './commands/query.js';
 import { registerSearchCommand } from './commands/search.js';
 import { registerServeCommand } from './commands/serve.js';
+import { registerSummarizeCommand } from './commands/summarize.js';
 
 const program = new Command();
 
@@ -15,5 +16,6 @@ registerIndexCommand(program);
 registerQueryCommand(program);
 registerSearchCommand(program);
 registerServeCommand(program);
+registerSummarizeCommand(program);
 
 program.parse();

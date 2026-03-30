@@ -31,6 +31,10 @@ import { saveIndex, loadIndex, restoreGraph, findStaleFiles } from './storage/js
 import { PluginManager, getBuiltinPlugins } from './plugins/index.js';
 import type { PluginFileContext } from './plugins/types.js';
 import { readFile } from 'node:fs/promises';
+import { summarizeFile, summarizeSymbol, summarizeRoute } from './summarize/deterministic-summarizer.js';
+import { packFileContext, packSymbolContext } from './summarize/context-packer.js';
+import { SummaryCache } from './summarize/summary-cache.js';
+import type { FileSummary, SymbolSummary, RouteSummary } from './summarize/types.js';
 
 export interface EngineOptions {
   workspacePath?: string;
@@ -68,6 +72,7 @@ export class CodeInsightEngine {
   private indexed = false;
   private pluginManager = new PluginManager();
   private pluginContexts: PluginFileContext[] = [];
+  private summaryCache = new SummaryCache();
 
   constructor(options: EngineOptions = {}) {
     this.workspacePath = resolve(options.workspacePath ?? '.');
@@ -379,6 +384,48 @@ export class CodeInsightEngine {
   async search(query: string, options?: SearchOptions): Promise<SearchResult[]> {
     await this.ensureIndexed();
     return search(this.graph, query, options);
+  }
+
+  async summarizeFile(filePath: string): Promise<FileSummary | null> {
+    await this.ensureIndexed();
+    const cacheKey = SummaryCache.cacheKey(`file:${filePath}`, this.graph.edgeCount);
+    const cached = this.summaryCache.get(cacheKey);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+    const result = summarizeFile(this.graph, filePath);
+    if (result) {
+      this.summaryCache.set(cacheKey, JSON.stringify(result));
+    }
+    return result;
+  }
+
+  async summarizeSymbol(symbolName: string): Promise<SymbolSummary | null> {
+    await this.ensureIndexed();
+    const cacheKey = SummaryCache.cacheKey(`symbol:${symbolName}`, this.graph.edgeCount);
+    const cached = this.summaryCache.get(cacheKey);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+    const result = summarizeSymbol(this.graph, symbolName);
+    if (result) {
+      this.summaryCache.set(cacheKey, JSON.stringify(result));
+    }
+    return result;
+  }
+
+  async summarizeRoute(routePath: string): Promise<RouteSummary | null> {
+    await this.ensureIndexed();
+    const cacheKey = SummaryCache.cacheKey(`route:${routePath}`, this.graph.edgeCount);
+    const cached = this.summaryCache.get(cacheKey);
+    if (cached) {
+      return JSON.parse(cached);
+    }
+    const result = summarizeRoute(this.graph, routePath);
+    if (result) {
+      this.summaryCache.set(cacheKey, JSON.stringify(result));
+    }
+    return result;
   }
 
   async getStatus(): Promise<WorkspaceStatus> {

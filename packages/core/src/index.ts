@@ -8,3 +8,4 @@ export type { SearchOptions, SearchResult } from './search/types.js';
 export type { CodeInsightConfig } from './config/schema.js';
 export type { CodeInsightPlugin, PluginFileContext, PluginEnrichResult } from './plugins/types.js';
 export { PluginManager, getBuiltinPlugins } from './plugins/index.js';
+export type { FileSummary, SymbolSummary, RouteSummary, SummaryProvider, SummaryContext } from './summarize/types.js';
