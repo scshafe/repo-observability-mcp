@@ -129,4 +129,38 @@ export function registerQueryCommand(program: Command) {
         }
       }
     });
+
+  query
+    .command('impact')
+    .description('Analyze impact of changing a file or symbol')
+    .option('--file <path>', 'file path to analyze')
+    .option('--symbol <name>', 'symbol name to analyze')
+    .option('--path <path>', 'workspace path', '.')
+    .option('--json', 'output as JSON')
+    .action(async (opts: { file?: string; symbol?: string; path: string; json?: boolean }) => {
+      if (!opts.file && !opts.symbol) {
+        console.error('Provide --file or --symbol');
+        process.exit(1);
+      }
+      const engine = new CodeInsightEngine({ workspacePath: resolve(opts.path) });
+      const result = await engine.analyzeImpact({
+        filePath: opts.file,
+        symbolName: opts.symbol,
+      });
+
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        const target = opts.file ?? opts.symbol;
+        if (result.items.length === 0) {
+          console.log(`No impact detected for "${target}"`);
+        } else {
+          console.log(`Impact of changing "${target}":`);
+          for (const item of result.items) {
+            const route = item.routePath ? ` [route: ${item.routePath}]` : '';
+            console.log(`  ${item.filePath} (${item.relationship}, distance: ${item.distance})${route}`);
+          }
+        }
+      }
+    });
 }

@@ -20,6 +20,8 @@ import { findCallers } from './query/find-callers.js';
 import type { FindCallersInput, CallerResult } from './query/find-callers.js';
 import { findDependents } from './query/find-dependents.js';
 import type { DependentResult } from './query/find-dependents.js';
+import { analyzeImpact } from './query/impact-analysis.js';
+import type { ImpactAnalysisInput, ImpactResult } from './query/impact-analysis.js';
 import type { FindSymbolInput, SymbolResult, FindReferencesInput, ReferenceResult } from './query/types.js';
 import { search } from './search/searcher.js';
 import type { SearchOptions, SearchResult } from './search/types.js';
@@ -186,6 +188,11 @@ export class CodeInsightEngine {
   async findDependents(filePath: string): Promise<QueryResult<DependentResult>> {
     await this.ensureIndexed();
     return findDependents(this.graph, filePath);
+  }
+
+  async analyzeImpact(input: ImpactAnalysisInput): Promise<QueryResult<ImpactResult>> {
+    await this.ensureIndexed();
+    return analyzeImpact(this.graph, input);
   }
 
   async findRoutes(pattern?: string): Promise<QueryResult<Route>> {

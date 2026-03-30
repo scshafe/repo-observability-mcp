@@ -8,6 +8,7 @@ import { registerSearchCodebaseTool } from './tools/search-codebase.js';
 import { registerWorkspaceStatusTool } from './tools/workspace-status.js';
 import { registerFindCallersTool } from './tools/find-callers.js';
 import { registerFindDependentsTool } from './tools/find-dependents.js';
+import { registerImpactAnalysisTool } from './tools/impact-analysis.js';
 
 // Parse --repo argument
 const repoArg = process.argv.find((_, i) => process.argv[i - 1] === '--repo');
@@ -28,6 +29,7 @@ registerSearchCodebaseTool(server, engine);
 registerWorkspaceStatusTool(server, engine);
 registerFindCallersTool(server, engine);
 registerFindDependentsTool(server, engine);
+registerImpactAnalysisTool(server, engine);
 
 async function main() {
   const transport = new StdioServerTransport();
