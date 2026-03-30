@@ -18,7 +18,8 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@code-insight/shared": "workspace:*"
+    "@code-insight/shared": "workspace:*",
+    "zod": "^3.25.0"
   },
   "devDependencies": {
     "tsup": "^8.5.0",
