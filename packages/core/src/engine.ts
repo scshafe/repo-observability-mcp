@@ -25,7 +25,7 @@ import type { ImpactAnalysisInput, ImpactResult } from './query/impact-analysis.
 import type { FindSymbolInput, SymbolResult, FindReferencesInput, ReferenceResult } from './query/types.js';
 import { search } from './search/searcher.js';
 import type { SearchOptions, SearchResult } from './search/types.js';
-import { saveIndex, loadIndex, restoreGraph } from './storage/json-cache.js';
+import { saveIndex, loadIndex, restoreGraph, findStaleFiles } from './storage/json-cache.js';
 import { readFile } from 'node:fs/promises';
 
 export interface EngineOptions {
@@ -70,6 +70,7 @@ export class CodeInsightEngine {
 
   /**
    * Index the workspace: discover files, parse, build graph, persist.
+   * Supports incremental re-indexing when a cache exists with matching config.
    */
   async index(): Promise<IndexResult> {
     const start = Date.now();
@@ -85,28 +86,10 @@ export class CodeInsightEngine {
       .digest('hex')
       .slice(0, 16);
 
-    // Try to load from cache
-    const cached = await loadIndex(cacheDir);
-    if (cached && cached.meta.configHash === configHash) {
-      restoreGraph(this.graph, cached);
-      this.files = cached.files;
-      this.lastIndexedAt = cached.meta.timestamp;
-      this.indexed = true;
-
-      return {
-        fileCount: cached.meta.fileCount,
-        symbolCount: cached.meta.symbolCount,
-        edgeCount: cached.meta.edgeCount,
-        routeCount: this.graph.getNodesByKind('route').length,
-        durationMs: Date.now() - start,
-        fromCache: true,
-      };
-    }
-
     // Initialize parser
     await initParser();
 
-    // Discover workspace and collect files
+    // Discover workspace and collect current files
     const ignoreFilter = await createIgnoreFilter(
       this.workspacePath,
       this.config.workspace.ignore,
@@ -115,40 +98,113 @@ export class CodeInsightEngine {
       maxFileSizeKb: this.config.workspace.maxFileSizeKb,
       languages: this.config.parsers.languages,
     });
+
+    // Try incremental re-indexing from cache
+    const cached = await loadIndex(cacheDir);
+    if (cached && cached.meta.configHash === configHash) {
+      const { added, modified, removed } = findStaleFiles(files, cached.files);
+      const changedCount = added.length + modified.length + removed.length;
+
+      if (changedCount === 0) {
+        // No changes — load entirely from cache
+        restoreGraph(this.graph, cached);
+        this.files = cached.files;
+        this.lastIndexedAt = cached.meta.timestamp;
+        this.indexed = true;
+
+        return {
+          fileCount: cached.meta.fileCount,
+          symbolCount: cached.meta.symbolCount,
+          edgeCount: cached.meta.edgeCount,
+          routeCount: this.graph.getNodesByKind('route').length,
+          durationMs: Date.now() - start,
+          fromCache: true,
+        };
+      }
+
+      // Incremental: restore cached graph, then update only changed files
+      restoreGraph(this.graph, cached);
+
+      // Remove stale nodes/edges for deleted and modified files
+      const staleFiles = [...removed, ...modified];
+      for (const file of staleFiles) {
+        // First remove all symbol/route nodes contained by this file
+        const containsEdges = this.graph.getEdgesFrom(file.id).filter(
+          (e) => e.kind === 'contains' || e.kind === 'exposes_route',
+        );
+        for (const edge of containsEdges) {
+          this.graph.removeNode(edge.toId);
+        }
+        // Then remove the file node itself
+        this.graph.removeNode(file.id);
+      }
+
+      // Parse only new and modified files
+      const filesToParse = [...added, ...modified];
+      const parsedFiles: ParsedFileData[] = [];
+      for (const file of filesToParse) {
+        try {
+          const source = await readFile(file.path, 'utf-8');
+          const tree = await parseSource(source, file.language);
+          parsedFiles.push({
+            sourceFile: file,
+            symbols: extractSymbols(tree, file.language),
+            imports: extractImports(tree),
+            exports: extractExports(tree),
+            calls: extractCalls(tree),
+          });
+        } catch (error) {
+          console.error(`Failed to parse ${file.relativePath}:`, error);
+        }
+      }
+
+      // Rebuild graph for changed files (adding to existing graph)
+      if (parsedFiles.length > 0) {
+        buildGraph(this.graph, parsedFiles);
+      }
+
+      this.files = files;
+      this.lastIndexedAt = new Date().toISOString();
+      this.indexed = true;
+
+      await saveIndex(cacheDir, files, this.graph, configHash);
+
+      return {
+        fileCount: files.length,
+        symbolCount: this.graph.getNodesByKind('symbol').length,
+        edgeCount: this.graph.edgeCount,
+        routeCount: this.graph.getNodesByKind('route').length,
+        durationMs: Date.now() - start,
+        fromCache: false,
+      };
+    }
+
+    // Full re-index (no cache or config changed)
     this.files = files;
 
-    // Parse all files
     const parsedFiles: ParsedFileData[] = [];
     for (const file of files) {
       try {
         const source = await readFile(file.path, 'utf-8');
         const tree = await parseSource(source, file.language);
-        const symbols = extractSymbols(tree, file.language);
-        const imports = extractImports(tree);
-        const exports = extractExports(tree);
-        const calls = extractCalls(tree);
-
         parsedFiles.push({
           sourceFile: file,
-          symbols,
-          imports,
-          exports,
-          calls,
+          symbols: extractSymbols(tree, file.language),
+          imports: extractImports(tree),
+          exports: extractExports(tree),
+          calls: extractCalls(tree),
         });
       } catch (error) {
-        // Skip files that fail to parse
         console.error(`Failed to parse ${file.relativePath}:`, error);
       }
     }
 
-    // Build graph
     this.graph.clear();
     buildGraph(this.graph, parsedFiles);
 
     this.lastIndexedAt = new Date().toISOString();
     this.indexed = true;
 
-    // Persist
     await saveIndex(cacheDir, files, this.graph, configHash);
 
     return {
