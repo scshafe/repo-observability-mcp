@@ -1,0 +1,23 @@
+{
+  "name": "@code-insight/cli",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "insight": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsup",
+    "lint": "eslint src/",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@code-insight/core": "workspace:*",
+    "@code-insight/shared": "workspace:*",
+    "commander": "^14.0.0"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.0",
+    "typescript": "^5.7.0"
+  }
+}

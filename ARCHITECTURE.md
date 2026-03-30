@@ -134,6 +134,34 @@ At a high level, the system works like this:
 
 ## Repository structure
 
+### Initial package structure (Phase 1)
+
+Start with the minimum viable set of packages. Extract more packages only when concrete evidence shows a boundary is needed.
+
+```text
+.
+├─ apps/
+│  ├─ cli/                # thin CLI adapter
+│  └─ mcp-server/         # thin MCP adapter
+├─ packages/
+│  ├─ core/               # parsing, graph, query, search — all in one initially
+│  └─ shared/             # ids, DTOs, result types, path utils
+├─ docs/
+├─ examples/
+│  ├─ sample-next-app/    # fixture repo for integration tests
+│  └─ sample-monorepo/    # fixture repo for monorepo testing
+├─ turbo.json
+├─ pnpm-workspace.yaml
+├─ tsconfig.base.json
+└─ package.json
+```
+
+The core package starts as a single module containing parsing, graph construction, querying, and search. Internal module boundaries within `packages/core/src/` can separate these concerns without the overhead of cross-package builds and types.
+
+### Eventual package structure
+
+As the system grows, extract packages when there is concrete pressure to do so (e.g., a second parser backend, a plugin system, hosted storage):
+
 ```text
 .
 ├─ apps/
@@ -1498,86 +1526,114 @@ Measure:
 
 ## Recommended MVP
 
-The first substantial milestone should be narrow and excellent.
+The first substantial milestone should be narrow and excellent. The guiding constraint is: **the tool must be useful the first time someone runs it, with no prior setup.**
 
-## MVP scope
+### MVP success criteria
+
+A developer should be able to run a single command against a TypeScript/Next.js repo and immediately get correct answers from AI agents using the MCP tools. No config file, no database setup, no multi-step initialization.
+
+### MVP scope
 
 A local-first TypeScript/Next.js code insight engine with:
 
-- TypeScript/TSX parsing
-- symbol extraction
-- imports/exports graph
-- basic reference/call relationships
-- Next.js route and handler detection
-- CLI for indexing/search/query/summarization
-- local MCP server exposing a focused toolset
-- SQLite/local persistence
-- plugin-enabled configuration
+- tree-sitter-based TypeScript/TSX/JS/JSX parsing (fast, works on broken code)
+- symbol extraction (functions, classes, interfaces, type aliases, variables, exports)
+- imports/exports graph from static `import`/`export` analysis
+- Next.js route detection by file-path convention (`app/**/page.tsx`, `app/**/route.ts`, `pages/**/*.tsx`)
+- CLI for indexing and querying (admin/debug surface)
+- local MCP server exposing a focused toolset (primary delivery surface)
+- in-memory index with JSON file cache for persistence
+- zero-config defaults with optional config file override
 
-## Questions the MVP should answer well
+### What the MVP intentionally defers
+
+- full TypeScript type checker integration (heavy, slow, requires valid tsconfig)
+- plugin system and plugin-sdk (hardcode TS + Next.js support initially)
+- summarization pipeline (agents are LLMs — they can summarize structured data themselves)
+- SQLite persistence (add when search quality demands it)
+- web UI
+- hosted infrastructure
+
+### Questions the MVP should answer well
 
 - Where is this symbol defined?
 - What imports or calls this symbol?
 - Which routes exist?
 - Which files likely implement auth or billing?
-- Summarize this file/module/route.
-- What files are likely impacted by this change?
+- What files are likely impacted by changing this module?
+
+### Questions the MVP is allowed to answer imperfectly
+
+- Resolving re-exported symbols through intermediate modules
+- True call graph beyond import-level dependency
+- Dynamic imports and computed module paths
+- Type-only relationships (implements, extends across files)
+
+These gaps are acceptable for the first version because the 80% case (direct imports, explicit exports, file-path conventions) covers the vast majority of agent questions.
 
 ---
 
 ## Roadmap
 
-## Phase 0: foundation
+### Revised phasing strategy
 
-- monorepo scaffold
-- package boundaries
-- shared types
-- logging
-- config loading
-- CLI shell
-- MCP server shell
+The original architecture described 6 sequential phases starting with infrastructure. The revised approach collapses the early phases so that every milestone ends with a working, usable tool.
 
-## Phase 1: local indexing
+## Phase 1: working local tool (combines original Phase 0 + 1 + 2)
 
-- file discovery
-- ignore/include rules
-- TypeScript parser
-- normalized AST
-- symbol extraction
-- import/export graph
-- local persistence
+This is the first deliverable. It must end with a working `insight serve` that agents can use.
 
-## Phase 2: deterministic intelligence
+- monorepo scaffold with minimal package boundaries (see "Initial package structure" below)
+- file discovery with layered ignore strategy
+- tree-sitter-based parsing for TS/TSX/JS/JSX
+- symbol extraction (declarations, exports, imports)
+- import/export graph construction
+- basic reference tracking (which files import which symbols)
+- symbol lookup and reference queries
+- path and symbol name search
+- Next.js route detection by file-path convention
+- JSON file cache persistence (`.codeinsight/` directory)
+- CLI with `index`, `query`, `search`, and `serve` commands
+- MCP server with `find_symbol`, `find_references`, `search_codebase`, `find_routes`, `workspace_status`
+- automatic `.gitignore` guidance for consumer repos
 
-- references
-- callers
-- dependents
-- impact queries
-- path/symbol search
-- JSON output contracts
+## Phase 2: deeper intelligence
 
-## Phase 3: summarization
+- callers/dependents graph (beyond direct imports)
+- impact analysis queries
+- framework-aware query enrichment
+- SQLite persistence for search index (FTS5)
+- incremental re-indexing of changed files
+- `insight watch` for file-change-driven updates
 
-- deterministic summaries
-- summary context packing
-- provider abstraction
+## Phase 3: type-aware resolution
+
+- optional TypeScript type checker integration
+- cross-file type resolution
+- type hierarchy edges (extends, implements)
+- re-export resolution through intermediate modules
+- richer call graph from type information
+
+## Phase 4: plugin system and framework depth
+
+- extract plugin-sdk from hardcoded TS/Next.js support
+- Next.js: layouts, middleware, server actions, route handlers
+- React: component trees, hook dependencies
+- plugin lifecycle and registration
+
+## Phase 5: summarization
+
+- deterministic summaries (template-based, no LLM needed)
+- summary context packing from graph neighborhoods
+- optional LLM-backed summary provider
 - summary cache
 
-## Phase 4: Next.js intelligence
+## Phase 6: hosted support
 
-- routes
-- layouts
-- middleware
-- server actions
-- route handlers
-- component-level semantic enrichments
-
-## Phase 5: hosted support
-
-- Neon backend
+- Neon/Postgres backend
 - S3 artifact storage
-- Next.js dashboard
-- Vercel deployment for web/admin surfaces
+- Next.js admin/debug UI
+- Vercel deployment for web surfaces
 
 ---
 
@@ -1606,6 +1662,119 @@ Mitigation: keep app layers thin.
 ### 6. Treating search as a substitute for semantic analysis
 
 Mitigation: search complements graph/query, not replaces them.
+
+### 7. Premature package extraction
+
+Creating 12+ packages before the abstractions are validated creates real overhead: build configuration, cross-package type management, version coordination, and indirection that makes the codebase harder to navigate. Three similar lines of code in one package is better than a premature abstraction split across three packages.
+
+Mitigation: start with 4 packages (cli, mcp-server, core, shared). Use internal module boundaries within `core/src/` to separate concerns. Extract packages only when there is concrete evidence that a boundary is needed — e.g., a second parser backend, a plugin contributed by someone else, or a storage adapter that needs independent versioning.
+
+### 8. Interfering with consumer repository workflows
+
+The tool writes artifacts into repositories it analyzes. If those artifacts pollute git history, confuse agents, or conflict with existing tooling, adoption will suffer.
+
+Mitigation: single `.codeinsight/` directory, automatic `.gitignore` guidance, layered ignore strategy that doesn't depend solely on `.gitignore`. See "Consumer repository integration" section.
+
+---
+
+## Consumer repository integration
+
+When a developer points this tool at their codebase, the tool creates local artifacts in that repository. How those artifacts interact with the consumer's git workflow, `.gitignore`, and AI agents is a first-class design concern.
+
+### The `.codeinsight/` directory
+
+All tool artifacts live in a single `.codeinsight/` directory at the workspace root.
+
+```text
+.codeinsight/
+├─ index.json          # symbol graph and file metadata
+├─ cache/              # per-file parse caches (keyed by content hash)
+├─ search.db           # search index (SQLite, when enabled)
+└─ meta.json           # index version, last run timestamp, config hash
+```
+
+This directory is the only filesystem footprint the tool creates inside a consumer repo. No files are written outside of it.
+
+### What should be gitignored
+
+**Everything in `.codeinsight/` should be gitignored.** The index is derived data — it can be regenerated from the source code at any time.
+
+The tool should handle this automatically:
+
+1. On first run (`insight serve` or `insight index`), check whether `.codeinsight` appears in the repo's `.gitignore`.
+2. If it does not, warn the user and offer to append it.
+3. Never silently modify `.gitignore` — always ask or inform first.
+
+Recommended `.gitignore` entry:
+
+```
+# Code Insight local index (regenerated on demand)
+.codeinsight/
+```
+
+### What could optionally be committed
+
+A `codeinsight.config.ts` (or `.codeinsightrc.json`) at the repo root is the one artifact that a team might choose to commit. This would let team members share:
+
+- custom ignore patterns
+- plugin configuration
+- MCP tool exposure settings
+
+Whether to commit this is the team's choice. The tool must work with no config file at all.
+
+### What must never be committed
+
+- `.codeinsight/` contents (derived data, potentially large, machine-specific paths)
+- Any SQLite database files
+- Any cached summaries (may contain LLM-generated content with usage implications)
+
+### Agent behavior and `.gitignore`
+
+This is a critical design consideration. Most AI coding agents respect `.gitignore` when deciding what to search and read:
+
+- **Claude Code** respects `.gitignore` by default when using its search tools
+- **GitHub Copilot** uses `.gitignore` patterns to scope workspace indexing
+- **Cursor** respects `.gitignore` for its codebase search
+- **ripgrep** (used internally by many tools) respects `.gitignore` by default
+
+This means `.codeinsight/` being gitignored is actually **doubly beneficial**:
+
+1. The index files don't pollute the repo's git history
+2. Agents won't accidentally try to read, search, or analyze the index files themselves
+
+### How the tool itself handles ignore patterns
+
+The tool must **not** rely solely on `.gitignore` for its own file filtering. Reasons:
+
+- `.gitignore` may not exist (new repos, non-git projects)
+- `.gitignore` often doesn't cover everything the tool should skip (e.g., large vendored files that are tracked)
+- The tool needs to ignore its own `.codeinsight/` directory regardless of `.gitignore`
+
+The tool should use a layered ignore strategy:
+
+1. **Built-in defaults** — always ignore: `.git/`, `node_modules/`, `.codeinsight/`, `dist/`, `build/`, `.next/`, `.turbo/`, `coverage/`
+2. **`.gitignore` patterns** — respect these by default as an additional ignore source (opt-out via config)
+3. **Config-level overrides** — `codeinsight.config.ts` can add or remove ignore patterns
+4. **Size limits** — skip files above a configurable threshold (default: 500KB)
+
+Respecting `.gitignore` as an input (not the only input) is the right default because it captures project-specific intent about what is and isn't "source code." But the tool must also function correctly when `.gitignore` is absent or incomplete.
+
+### MCP server as a sibling to the consumer repo
+
+An alternative deployment model is running the MCP server outside the target repo — for example, as a globally installed tool that accepts a repo path argument:
+
+```json
+{
+  "mcpServers": {
+    "code-insight": {
+      "command": "npx",
+      "args": ["@code-insight/mcp-server", "--repo", "/path/to/my-project"]
+    }
+  }
+}
+```
+
+In this model, the tool still writes `.codeinsight/` inside the target repo for caching, but the tool's own source code and dependencies are separate. This avoids any confusion between the tool and the project it analyzes.
 
 ---
 

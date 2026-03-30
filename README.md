@@ -128,7 +128,33 @@ The MCP server is intended to expose code intelligence to AI agents through tool
 
 ---
 
-## Proposed repository layout
+## Repository layout
+
+### Initial structure (Phase 1)
+
+Start with the minimum viable set of packages. Internal module boundaries within `core/src/` separate concerns without cross-package overhead.
+
+```text
+.
+├─ apps/
+│  ├─ cli/
+│  └─ mcp-server/
+├─ packages/
+│  ├─ core/
+│  └─ shared/
+├─ docs/
+├─ examples/
+│  ├─ sample-next-app/
+│  └─ sample-monorepo/
+├─ turbo.json
+├─ pnpm-workspace.yaml
+├─ tsconfig.base.json
+└─ package.json
+```
+
+### Eventual structure
+
+Extract more packages only when concrete pressure demands it (second parser backend, plugin system, hosted storage, etc.).
 
 ```text
 .
@@ -453,20 +479,22 @@ The project should define a clear internal model early.
 
 ## MVP recommendation
 
-The best first milestone is intentionally narrow.
+The best first milestone is intentionally narrow. The guiding constraint is: **the tool must be useful the first time someone runs it, with no prior setup.**
 
 ## MVP target
 
 A local-first TypeScript/Next.js code insight engine that can:
 
-- parse TS and TSX
-- index files, imports, exports, and major symbols
-- build a semantic graph
-- detect Next.js routes and handlers
-- support search and structured queries
-- generate basic summaries
-- expose a focused MCP toolset
-- persist locally
+- parse TS/TSX/JS/JSX using tree-sitter (fast, works on broken code)
+- extract symbols (functions, classes, interfaces, type aliases, variables, exports)
+- build an import/export graph from static `import`/`export` analysis
+- detect Next.js routes by file-path convention
+- support structured queries and name/path search
+- expose a focused MCP toolset (primary delivery surface)
+- persist locally using JSON file cache in `.codeinsight/`
+- work with zero configuration
+
+The MVP intentionally defers: full TypeScript type checker integration, plugin system, summarization pipeline, SQLite, web UI, and hosted infrastructure.
 
 ## MVP questions it should answer well
 
@@ -474,8 +502,13 @@ A local-first TypeScript/Next.js code insight engine that can:
 - What imports or calls this symbol?
 - What routes exist?
 - Which files likely implement auth?
-- Summarize this file or route.
 - What code is likely impacted by changing this module?
+
+## MVP questions it may answer imperfectly
+
+- Re-exported symbols through intermediate modules
+- True call graph beyond import-level dependency
+- Dynamic imports and computed module paths
 
 ---
 
@@ -590,54 +623,31 @@ The first version should provide strong value with purely local setup.
 
 ## Recommended roadmap
 
-## Phase 0 — repository foundation
+Every phase should end with a working, usable tool. No phase exists purely for infrastructure.
 
-- scaffold monorepo
-- create package boundaries
-- set up shared types and config loading
-- create CLI and MCP server shells
-- establish testing and linting
+## Phase 1 — working local tool
 
-## Phase 1 — parsing and indexing
+Monorepo scaffold, file discovery, tree-sitter parsing, symbol extraction, import/export graph, symbol lookup and reference queries, name/path search, Next.js route detection by convention, JSON file cache persistence, CLI (`index`, `query`, `search`, `serve`), MCP server with core tools, automatic `.gitignore` guidance for consumer repos.
 
-- file discovery
-- ignore/include handling
-- TypeScript parser
-- normalized AST
-- symbol extraction
-- imports/exports graph
-- local persistence
+## Phase 2 — deeper intelligence
 
-## Phase 2 — queries and search
+Callers/dependents graph, impact analysis, framework-aware query enrichment, SQLite persistence (FTS5), incremental re-indexing, `insight watch`.
 
-- symbol resolution
-- references
-- callers/dependents
-- path and symbol search
-- basic impact analysis
-- JSON result schemas
+## Phase 3 — type-aware resolution
 
-## Phase 3 — summaries
+Optional TypeScript type checker integration, cross-file type resolution, type hierarchy edges, re-export resolution, richer call graph.
 
-- deterministic summaries
-- summary context packing
-- summary caching
-- optional provider abstraction
+## Phase 4 — plugin system and framework depth
 
-## Phase 4 — framework intelligence
+Extract plugin-sdk, Next.js layouts/middleware/server actions, React component trees, plugin lifecycle.
 
-- Next.js routes
-- middleware
-- server actions
-- route handlers
-- React component semantics
+## Phase 5 — summarization
 
-## Phase 5 — hosted support
+Deterministic summaries, optional LLM-backed provider, summary cache.
 
-- Neon/Postgres support
-- S3 artifacts
-- Next.js admin/debug UI
-- Vercel deployment for web surfaces
+## Phase 6 — hosted support
+
+Neon/Postgres, S3, Next.js admin UI, Vercel deployment.
 
 ---
 
@@ -654,6 +664,31 @@ When adding features, prefer this order of operations:
 7. add UI last
 
 This keeps the project grounded and maintainable.
+
+---
+
+## Consumer repo integration
+
+When this tool indexes a codebase, it stores all artifacts in a `.codeinsight/` directory at the workspace root. This is the only filesystem footprint the tool creates.
+
+### Git strategy for consumer repos
+
+**`.codeinsight/` should be gitignored.** The index is derived data — it can be regenerated from source at any time. The tool will check for this on first run and offer guidance.
+
+Recommended `.gitignore` entry:
+
+```
+# Code Insight local index (regenerated on demand)
+.codeinsight/
+```
+
+A `codeinsight.config.ts` at the repo root is the one artifact a team might optionally commit to share configuration. The tool works with no config file at all.
+
+### Agent compatibility
+
+Most AI agents (Claude Code, Copilot, Cursor) respect `.gitignore` when searching. This means `.codeinsight/` being gitignored prevents agents from accidentally reading/searching the index files. The tool itself uses a layered ignore strategy: built-in defaults, `.gitignore` patterns (as one input, not the only input), and config-level overrides.
+
+See ARCHITECTURE.md for the full integration design.
 
 ---
 
