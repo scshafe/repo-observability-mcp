@@ -43,14 +43,22 @@ The long-term idea is to make code understanding available through:
 
 ## Project status
 
-This repo is intended to begin as a **TypeScript-first, local-first MVP** with architecture that can later support:
+**Phases 1-6 complete.** The tool is a working local-first code intelligence platform with:
 
-- Next.js for a web/admin UI
-- Neon/Postgres for hosted/shared metadata
-- S3 for artifact and snapshot storage
-- Vercel for deployment of web surfaces
+- 229 passing tests across 5 packages
+- 10 MCP tools for AI agent integration
+- CLI with index/query/search/summarize commands
+- Next.js admin dashboard
+- Plugin system with TypeScript, Next.js, and React plugins
+- Incremental re-indexing with JSON + SQLite + Postgres storage backends
+- Optional TypeScript type checker integration
 
-For the first versions, the priority is **excellent local code intelligence**, not heavy infrastructure.
+**Current language support:** TypeScript, JavaScript, TSX, JSX
+
+**Next priorities:**
+1. Correctness fixes (route identity, workspace root discovery, interface contract alignment)
+2. Multi-language expansion via LanguageProvider abstraction (C++, Makefiles)
+3. See `NEXT-STEPS.md` for the full roadmap
 
 ---
 
@@ -71,13 +79,21 @@ The source of truth is structured data:
 - query results
 - summaries as derived artifacts
 
+### Multi-language via providers
+
+Language-specific concerns (parsing, symbol extraction, import resolution) are encapsulated in LanguageProviders. The core engine is language-agnostic.
+
 ### Plugin-extensible
 
-Framework-specific understanding should be added through plugins, not hardcoded into the entire core.
+Framework-specific understanding (Next.js routes, React components, CMake targets) is added through plugins on top of language providers.
 
 ### Thin adapters
 
-The CLI and MCP server should reuse the same core logic. They are delivery surfaces, not alternate brains.
+The CLI and MCP server reuse the same core logic. They are delivery surfaces, not alternate brains.
+
+### Branch-change resilient
+
+The tool handles git branch switches automatically through incremental re-indexing. File content hashes detect changes regardless of source — branch switches, rebases, and manual edits are all handled the same way.
 
 ---
 
@@ -444,9 +460,9 @@ workspace discovery
 
 The high-level design principle is:
 
-**parser → symbol graph → query/search → summarization → surfaces**
+**language provider → parser → symbol graph → query/search → summarization → surfaces**
 
-This helps preserve separation of concerns and makes it easier to grow the system over time.
+Language providers encapsulate all language-specific concerns. The core engine, graph builder, and query system are language-agnostic. Framework plugins add enrichment on top.
 
 ---
 
@@ -645,9 +661,17 @@ Extract plugin-sdk, Next.js layouts/middleware/server actions, React component t
 
 Deterministic summaries, optional LLM-backed provider, summary cache.
 
-## Phase 6 — hosted support
+## Phase 6 — hosted support (complete)
 
 Neon/Postgres, S3, Next.js admin UI, Vercel deployment.
+
+## Phase 7 — correctness and cleanup (next)
+
+Route identity fixes, workspace root auto-discovery, interface contract alignment, config wiring, lint/build stabilization. See `NEXT-STEPS.md` Phase A and B.
+
+## Phase 8 — multi-language support
+
+LanguageProvider interface, TypeScriptProvider (wrap existing), CppProvider (tree-sitter-cpp), MakefileProvider (tree-sitter-make), language auto-detection, route detection moved to plugin. See `NEXT-STEPS.md` Phase C.
 
 ---
 
@@ -689,6 +713,12 @@ A `codeinsight.config.ts` at the repo root is the one artifact a team might opti
 Most AI agents (Claude Code, Copilot, Cursor) respect `.gitignore` when searching. This means `.codeinsight/` being gitignored prevents agents from accidentally reading/searching the index files. The tool itself uses a layered ignore strategy: built-in defaults, `.gitignore` patterns (as one input, not the only input), and config-level overrides.
 
 See ARCHITECTURE.md for the full integration design.
+
+### Branch changes
+
+The tool handles git branch switches automatically. When files change (from any source — branch switch, rebase, manual edit), the incremental re-indexing system detects changed content hashes and re-parses only the affected files. No git hooks or special configuration needed.
+
+See ARCHITECTURE.md for the full branch change behavior specification.
 
 ---
 

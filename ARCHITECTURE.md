@@ -18,7 +18,7 @@ The system is intended to analyze real-world codebases, build a structured inter
 - Summarize how this feature works.
 - What architectural boundaries are being violated?
 
-The repository is designed to start as a **local TypeScript-first toolchain** while remaining compatible with later hosted conventions using **Next.js, Neon, S3, and Vercel**.
+The repository is designed as a **local-first, multi-language code intelligence platform**. It started as TypeScript-first and is expanding to support C++, Makefiles, and additional languages through a pluggable LanguageProvider architecture. It remains compatible with hosted conventions using **Next.js, Neon, S3, and Vercel**.
 
 ---
 
@@ -40,21 +40,23 @@ The repository is designed to start as a **local TypeScript-first toolchain** wh
    - Keep the core engine independent from MCP, CLI, web, and any specific storage backend.
    - Avoid coupling the analysis model to any one framework or parser implementation.
 
-4. **Support framework-aware intelligence**
-   - Detect higher-level structures such as Next.js routes, layouts, server actions, middleware, API handlers, React components, config boundaries, and data access layers.
-   - Enable plugins to contribute semantic understanding without destabilizing the core.
+4. **Support multiple languages and frameworks**
+   - Provide a LanguageProvider abstraction that encapsulates all language-specific concerns: grammar loading, symbol extraction, import/include parsing, call detection, import resolution.
+   - Support TypeScript/JavaScript, C/C++, Makefiles, and future languages through the same interface.
+   - Enable framework plugins (Next.js, React, CMake) to add semantic enrichment on top of language providers.
 
 5. **Scale over time**
    - Start with a practical MVP for TypeScript/Next.js repositories.
-   - Evolve later into richer graph analysis, remote storage, team-shared indexes, and hosted visualization.
+   - Expand to C++, Make, and other languages through the LanguageProvider system.
+   - Evolve into richer graph analysis, remote storage, team-shared indexes, and hosted visualization.
 
-### Non-goals for the first versions
+### Non-goals
 
-- Full multi-language semantic parity from day one
 - Perfect interprocedural data-flow analysis
 - Precise whole-program type reasoning across every framework
 - Cloud infrastructure as a requirement for local usage
 - A giant autonomous agent that “understands everything” without deterministic structure
+- Full semantic parity across all languages from day one (each language provider can have different depth)
 
 ---
 
@@ -1628,12 +1630,30 @@ This is the first deliverable. It must end with a working `insight serve` that a
 - optional LLM-backed summary provider
 - summary cache
 
-## Phase 6: hosted support
+## Phase 6: hosted support (complete)
 
 - Neon/Postgres backend
 - S3 artifact storage
 - Next.js admin/debug UI
 - Vercel deployment for web surfaces
+
+## Phase 7: correctness and cleanup (next)
+
+- Fix route identity collisions (unique per source file)
+- Wire workspace-root auto-discovery into engine
+- Align getStatus() and findReferences contracts with actual behavior
+- Wire storage backend abstraction into engine
+- Wire config flags (workspace.include, mcp.enabledTools) to behavior
+- Fix lint errors, stabilize web build
+
+## Phase 8: multi-language support
+
+- LanguageProvider interface and LanguageRegistry
+- TypeScriptProvider (wraps existing extractors)
+- CppProvider (tree-sitter-cpp, #include parsing, class/struct extraction)
+- MakefileProvider (tree-sitter-make, target/variable/include extraction)
+- Language auto-detection from workspace scanning
+- Move route detection from graph-builder to Next.js plugin
 
 ---
 
@@ -1778,17 +1798,87 @@ In this model, the tool still writes `.codeinsight/` inside the target repo for 
 
 ---
 
+## Multi-language architecture
+
+### LanguageProvider abstraction
+
+The system supports multiple programming languages through a `LanguageProvider` interface. Each provider encapsulates all language-specific concerns:
+
+- **Grammar loading**: WASM paths for tree-sitter grammars
+- **File matching**: extensions (`.ts`, `.cpp`) and basenames (`Makefile`)
+- **Symbol extraction**: AST node types → normalized `ExtractedSymbol` records
+- **Import/include parsing**: `import` statements, `#include` directives, `include` directives
+- **Export detection**: `export` statements (or empty for languages without exports)
+- **Call extraction**: function/method call sites with enclosing scope resolution
+- **Import resolution**: how to resolve import paths to workspace-relative files
+- **Built-in filtering**: language-specific built-in function names to skip
+- **Project markers**: files indicating this language is present (`package.json`, `CMakeLists.txt`)
+- **Ignore patterns**: language ecosystem artifacts to skip (`node_modules`, `*.o`)
+
+### Provider vs Plugin distinction
+
+**Providers produce parse data.** They are mandatory for a language to work. They sit in `packages/core/src/languages/`.
+
+**Plugins enrich parsed data.** They add framework-specific semantics on top (Next.js routes, React component trees, CMake targets). They sit in `packages/core/src/plugins/`.
+
+The pipeline is: `LanguageProvider` → `PluginFileContext` → `CodeInsightPlugin`.
+
+### Supported languages
+
+| Language | Provider | Status | Key features |
+|---|---|---|---|
+| TypeScript/JavaScript | `TypeScriptProvider` | Implemented | Full symbol/import/export/call extraction, type checker integration |
+| C/C++ | `CppProvider` | Planned | `#include` parsing, class/struct/namespace, project-local resolution |
+| Makefiles | `MakefileProvider` | Planned | Target extraction, variable assignments, include directives |
+
+### Language auto-detection
+
+When `parsers.languages` is set to `['auto']`, the engine scans the workspace for project markers and file extensions, activating only the relevant providers. This makes the tool zero-config for any supported language.
+
+### LanguageRegistry
+
+The registry maps file extensions and basenames to providers. It replaces all hardcoded extension lists and language switch statements. Key methods:
+
+- `getProviderForFile(fileName)`: dispatch by extension, then basename fallback
+- `getAllExtensions()`: union of all registered provider extensions
+- `getGrammarPath(grammarId)`: resolve WASM path for tree-sitter
+- `detectActiveProviders(workspacePath)`: scan for project markers
+- `getAllIgnorePatterns()`: merge ignore patterns from active providers
+
+---
+
+## Branch change behavior
+
+When the consumer repository switches git branches:
+
+1. **File content hashes change** for modified/added/deleted files
+2. On next `index()` call (triggered by MCP tool or CLI), the **incremental re-indexing** system detects stale files via hash comparison
+3. **Only changed files are re-parsed** — unchanged files keep their cached graph state
+4. **Deleted files have their nodes/edges removed** from the graph
+5. **New files are parsed and added** to the graph
+
+This means branch switches are handled correctly without any special git awareness — the file hash comparison catches all changes regardless of source.
+
+If the branch has a different config file (`codeinsight.config.ts`, `tsconfig.json`), the config hash changes and triggers a full re-index, which is correct.
+
+Future enhancements:
+- `insight watch` mode would detect branch-switch file changes via filesystem watchers
+- An optional `post-checkout` git hook could pre-warm the cache
+
+---
+
 ## Architecture decision summary
 
 The recommended architecture is:
 
 - **monorepo**
-- **TypeScript-first**
+- **multi-language via LanguageProvider abstraction**
 - **local-first core**
-- **parser → symbol graph → query/search → summarization**
+- **provider → parser → symbol graph → query/search → summarization**
 - **thin CLI and MCP server adapters**
-- **plugin-driven framework intelligence**
+- **plugin-driven framework intelligence (on top of providers)**
 - **SQLite/filesystem first**
 - **Neon/S3/Vercel compatible later**
+- **incremental re-indexing handles branch changes automatically**
 
-That gives the project a strong path from a practical local developer tool to a serious multi-surface code intelligence platform.
+That gives the project a strong path from a practical local developer tool to a serious multi-surface, multi-language code intelligence platform.
