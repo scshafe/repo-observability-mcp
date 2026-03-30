@@ -19,10 +19,12 @@
   },
   "dependencies": {
     "@code-insight/shared": "workspace:*",
+    "better-sqlite3": "^12.8.0",
     "web-tree-sitter": "^0.26.7",
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "tree-sitter-cli": "^0.26.7",
     "tree-sitter-javascript": "^0.25.0",
     "tree-sitter-typescript": "^0.23.2",
