@@ -8,8 +8,7 @@ describe('getDefaultConfig', () => {
     expect(config.workspace.root).toBe('.');
     expect(config.workspace.maxFileSizeKb).toBe(500);
     expect(config.workspace.ignore).toEqual([]);
-    expect(config.parsers.languages).toContain('typescript');
-    expect(config.parsers.languages).toContain('tsx');
+    expect(config.parsers.languages).toContain('auto');
     expect(config.indexing.cacheDir).toBe('.codeinsight');
     expect(config.search.enabled).toBe(true);
     expect(config.mcp.enabledTools).toContain('find_symbol');

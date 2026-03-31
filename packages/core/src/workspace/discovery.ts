@@ -16,7 +16,9 @@ export function findWorkspaceRoot(startPath: string): string {
     if (
       existsSync(join(current, '.git')) ||
       existsSync(join(current, 'pnpm-workspace.yaml')) ||
-      existsSync(join(current, 'package.json'))
+      existsSync(join(current, 'package.json')) ||
+      existsSync(join(current, 'CMakeLists.txt')) ||
+      existsSync(join(current, 'Makefile'))
     ) {
       return current;
     }

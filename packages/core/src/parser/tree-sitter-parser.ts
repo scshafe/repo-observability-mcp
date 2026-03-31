@@ -10,6 +10,17 @@ let initialized = false;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const languages = new Map<string, any>();
 
+/** Known grammar WASM paths keyed by language/grammar ID. */
+const GRAMMAR_PATHS: Record<string, string> = {
+  typescript: 'tree-sitter-typescript/tree-sitter-typescript.wasm',
+  tsx: 'tree-sitter-typescript/tree-sitter-tsx.wasm',
+  javascript: 'tree-sitter-javascript/tree-sitter-javascript.wasm',
+  jsx: 'tree-sitter-javascript/tree-sitter-javascript.wasm',
+  cpp: 'tree-sitter-cpp/tree-sitter-cpp.wasm',
+  c: 'tree-sitter-c/tree-sitter-c.wasm',
+  make: 'tree-sitter-make/tree-sitter-make.wasm',
+};
+
 /**
  * Initialize web-tree-sitter and load language grammars.
  * Safe to call multiple times — only initializes once.
@@ -26,7 +37,7 @@ export async function initParser(): Promise<void> {
 }
 
 /**
- * Get or load a language grammar.
+ * Get or load a language grammar by language ID.
  */
 async function getLanguage(lang: string) {
   const cached = languages.get(lang);
@@ -34,22 +45,12 @@ async function getLanguage(lang: string) {
 
   const require = createRequire(import.meta.url);
 
-  let wasmPath: string;
-  switch (lang) {
-    case 'typescript':
-      wasmPath = require.resolve('tree-sitter-typescript/tree-sitter-typescript.wasm');
-      break;
-    case 'tsx':
-      wasmPath = require.resolve('tree-sitter-typescript/tree-sitter-tsx.wasm');
-      break;
-    case 'javascript':
-    case 'jsx':
-      wasmPath = require.resolve('tree-sitter-javascript/tree-sitter-javascript.wasm');
-      break;
-    default:
-      throw new Error(`Unsupported language: ${lang}`);
+  const wasmResolvePath = GRAMMAR_PATHS[lang];
+  if (!wasmResolvePath) {
+    throw new Error(`Unsupported language: ${lang}. Known: ${Object.keys(GRAMMAR_PATHS).join(', ')}`);
   }
 
+  const wasmPath = require.resolve(wasmResolvePath);
   const language = await LanguageClass.load(wasmPath);
   languages.set(lang, language);
   return language;

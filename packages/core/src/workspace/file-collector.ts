@@ -9,6 +9,13 @@ import type { FileCollectorOptions, FileCollectorResult } from './types.js';
 
 const SUPPORTED_EXTENSIONS = new Set([
   'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs',
+  'cpp', 'c', 'h', 'hpp', 'cc', 'cxx', 'hxx',
+  'mk',
+]);
+
+/** Files matched by basename (no extension needed). */
+const SUPPORTED_BASENAMES = new Set([
+  'Makefile', 'makefile', 'GNUmakefile',
 ]);
 
 /**
@@ -48,9 +55,10 @@ export async function collectFiles(
 
       if (!entry.isFile()) continue;
 
-      // Check extension
+      // Check extension or basename
       const ext = entry.name.split('.').pop()?.toLowerCase() ?? '';
-      if (!SUPPORTED_EXTENSIONS.has(ext)) {
+      const isSupported = SUPPORTED_EXTENSIONS.has(ext) || SUPPORTED_BASENAMES.has(entry.name);
+      if (!isSupported) {
         continue;
       }
 
@@ -71,7 +79,11 @@ export async function collectFiles(
         continue;
       }
 
-      const language = classifyLanguage(entry.name);
+      // Classify language: try extension first, then basename
+      let language = classifyLanguage(entry.name);
+      if (!language && SUPPORTED_BASENAMES.has(entry.name)) {
+        language = 'make';
+      }
       if (!language) continue;
 
       files.push({

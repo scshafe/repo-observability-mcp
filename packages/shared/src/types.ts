@@ -16,7 +16,10 @@ export type SymbolKind =
   | 'component'
   | 'hook'
   | 'enum'
-  | 'namespace';
+  | 'namespace'
+  | 'struct'
+  | 'macro'
+  | 'target';
 
 /** Export status of a symbol */
 export type ExportStatus = 'named' | 'default' | 'none';
@@ -32,7 +35,8 @@ export type EdgeKind =
   | 'references'
   | 'calls'
   | 'depends_on'
-  | 'exposes_route';
+  | 'exposes_route'
+  | 'includes';
 
 /** A file in the workspace */
 export interface SourceFile {

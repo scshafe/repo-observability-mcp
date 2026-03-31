@@ -42,6 +42,17 @@ export function classifyLanguage(filePath: string): string | null {
       return 'jsx';
     case 'json':
       return 'json';
+    case 'cpp':
+    case 'cc':
+    case 'cxx':
+    case 'hpp':
+    case 'hxx':
+      return 'cpp';
+    case 'c':
+    case 'h':
+      return 'c';
+    case 'mk':
+      return 'make';
     default:
       return null;
   }
