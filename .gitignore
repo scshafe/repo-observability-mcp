@@ -4,5 +4,6 @@ dist/
 .next/
 coverage/
 .codeinsight/
+.codeinsight-*/
 *.tsbuildinfo
 .DS_Store
